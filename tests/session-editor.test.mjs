@@ -15,6 +15,56 @@ test('Extra occurrences belong to one session, including duplicates of planned n
   assert.match(a.elements.get('view').innerHTML,/Dodane w tej sesji/);
 });
 
+function sessionWithInstantCelebrations(){
+  const app=sessionApp();
+  app.context.document.createElement=()=>({style:{},remove(){}});
+  app.context.setTimeout=callback=>callback();
+  return app;
+}
+
+test('Completing an added exercise resumes unfinished work and finishes on the last outstanding set',()=>{
+  const a=sessionWithInstantCelebrations();
+  a.run(`
+    toggleSet(setsFor()[0].id);
+    const extra=addSessionExercise('Wspięcia na palce');
+    addSet();
+    toggleSet(setsFor()[0].id);
+  `);
+  assert.equal(a.run('exercise().id'),a.run('extra.id'));
+  a.run('toggleSet(setsFor()[1].id)');
+  assert.equal(a.run('sessionWorkout().exercises.at(-1).id'),a.run('extra.id'));
+  assert.equal(a.run('state.sessionSummaryOpen'),false);
+  assert.equal(a.run('sessionDone()'),false);
+  assert.match(a.elements.get('view').innerHTML,/<div class="exercise-title">Przysiad<\/div>/);
+  assert.equal(a.run('setsFor()[0].done'),true);
+  assert.equal(a.run('setsFor()[1].done'),false);
+
+  a.run('toggleSet(setsFor()[1].id)');
+  assert.equal(a.run('exercise().id'),'row');
+  a.run('toggleSet(setsFor()[0].id)');
+  assert.equal(a.run('sessionDone()'),true);
+  assert.match(a.elements.get('view').innerHTML,/<h2>Trening ukończony<\/h2>/);
+});
+
+test('Completing a final superset returns to outstanding exercises and respects explicit skips',()=>{
+  const a=sessionWithInstantCelebrations();
+  a.run(`
+    PLAN[0].exercises.forEach(ex=>ex.supersetKey='pair');
+    PLAN[0].exercises.unshift(
+      {id:'warmup',no:'warmup',name:'Rozgrzewka',type:'done'},
+      {id:'bike',no:'bike',name:'Rower',type:'time'}
+    );
+    skipExerciseById('warmup');
+    editSessionExercise(2);
+    for(const {ex,set} of supersetSequence(currentSuperset()).sequence)toggleSupersetSet(ex.id,set.id);
+  `);
+  assert.equal(a.run('state.sessionSummaryOpen'),false);
+  assert.equal(a.run('exercise().id'),'bike');
+  a.run('toggleSet(setsFor()[0].id)');
+  assert.equal(a.run('sessionDone()'),true);
+  assert.match(a.elements.get('view').innerHTML,/<h2>Trening ukończony<\/h2>/);
+});
+
 test('Prepend, append and move preserve results, identity, notes and prescribed targets',()=>{
   const a=sessionApp();
   a.run("const first=setsFor()[0];first.done=true;first.freeNote='Warmup note';const last=addSet('end');const extra=addSet('start');moveSessionSet('squat',last.id,1);");

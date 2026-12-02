@@ -499,7 +499,7 @@ h3{font-size:15px;line-height:1.25;margin:0}
 </nav>
 </div><div id="modalRoot"></div>
 <script>
-const FRONTEND_VERSION="v0.4.8-keyboard-summary";
+const FRONTEND_VERSION="v0.4.9-session-completion";
 const SUPABASE_URL="https://matuflemwleglsrzrlkp.supabase.co";
 const SUPABASE_KEY="sb_publishable_D1z2s-S-GrnWH9u9D8P1nA_H3T9W7hF";
 function bootError(message){
@@ -842,7 +842,15 @@ function skipExercise(){skipExerciseById(exercise().id)}
 function skipExerciseById(exerciseId){if(!canEditSession())return;const ex=exerciseById(exerciseId);if(!ex)return;const reason=prompt(`Dlaczego pomijasz ${ex.name}? Wpisz krótką notatkę dla trenera.`);if(!reason||!reason.trim()){showToast("Notatka jest wymagana");return}state.skips=state.skips||{};state.skips[exerciseKey(ex)]={reason:reason.trim(),at:new Date().toISOString()};markSessionChanged();render()}
 function unskipExercise(){unskipExerciseById(exercise().id)}
 function unskipExerciseById(exerciseId){if(!canEditSession())return;const ex=exerciseById(exerciseId);if(ex&&state.skips)delete state.skips[exerciseKey(ex)];markSessionChanged();render()}
-function toggleSet(id){if(!canEditSession())return;const sets=setsFor(),idx=sets.findIndex(x=>x.id===id);if(!sets[idx])return;sets[idx].done=!sets[idx].done;markSessionChanged();render();if(sets[idx].done&&exerciseDone(exercise()))celebrateNext()}
+function toggleSet(id){
+  if(!canEditSession())return;
+  const ex=exercise(),set=setsFor(ex).find(item=>item.id===id);
+  if(!set)return;
+  set.done=!set.done;
+  markSessionChanged();
+  if(set.done&&exerciseDone(ex))advanceAfterExercise();
+  else render();
+}
 function toggleSupersetSet(exerciseId,setId){
   if(!canEditSession())return;
   const group=currentSuperset(),ex=exerciseById(exerciseId);
@@ -852,8 +860,7 @@ function toggleSupersetSet(exerciseId,setId){
   const set=sequence[targetIndex].set;
   set.done=!set.done;markSessionChanged();
   if(set.done&&supersetDone(group)){
-    render();
-    celebrateSupersetNext(group);
+    advanceAfterExercise(group);
     return;
   }
   render();
@@ -865,9 +872,28 @@ function removeSet(){removeSetForExercise(exercise().id)}
 function removeSetForExercise(exerciseId){const ex=exerciseById(exerciseId);if(ex)removeSessionSet(ex.id,setsFor(ex).at(-1)?.id)}
 function nextExercise(){const w=sessionWorkout(),group=currentSuperset(),nextIndex=group?group.endIndex+1:state.exerciseIndex+1;if(nextIndex>=w.exercises.length){showSessionSummary();return}state.exerciseIndex=nextIndex;render();scrollToExerciseTop()}
 function prevExercise(){const group=currentSuperset(),previousIndex=group?group.startIndex-1:state.exerciseIndex-1;state.exerciseIndex=Math.max(0,previousIndex);render();scrollToExerciseTop()}
-function celebrateNext(){SESSION_REVIEW_EDIT=false;const w=sessionWorkout();if(state.exerciseIndex>=w.exercises.length-1){showCelebration(sessionDone()?"Trening ukończony":"Ćwiczenie zrobione","Przejdź do podsumowania.",1200,showSessionSummary);return}const next=w.exercises[state.exerciseIndex+1];showCelebration("Ćwiczenie zrobione",`Dalej: ${next.name}`,900,()=>{state.exerciseIndex++;render();scrollToExerciseTop()})}
-function celebrateSupersetNext(group){SESSION_REVIEW_EDIT=false;const w=sessionWorkout();if(group.endIndex>=w.exercises.length-1){showCelebration("Superseria ukończona","Przejdź do podsumowania treningu.",1200,showSessionSummary);return}const next=w.exercises[group.endIndex+1];showCelebration("Superseria ukończona",`Dalej: ${next.name}`,1000,()=>{state.exerciseIndex=group.endIndex+1;render();scrollToExerciseTop()})}
-function showCelebration(title,text,ms,cb){const el=document.createElement("div");el.className="celebrationOverlay";el.innerHTML=`<div class="celebrationCard"><div class="celebrationIcon"><i data-lucide="check"></i></div><div class="celebrationTitle">${esc(title)}</div><div class="subtitle" style="margin-top:6px">${esc(text)}</div></div>`;document.body.appendChild(el);refreshIcons();setTimeout(()=>el.style.opacity="0",ms-250);setTimeout(()=>{el.remove();cb&&cb()},ms)}
+function advanceAfterExercise(group=null){
+  const sess=currentSession();
+  SESSION_REVIEW_EDIT=false;
+  if(sessionDone(sess)){
+    showSessionSummary();
+    showCelebration("Trening ukończony","Możesz zapisać trening.",1200);
+    return;
+  }
+  const {exercises}=sessionWorkout(sess);
+  const endIndex=group?.endIndex??state.exerciseIndex;
+  for(let offset=1;offset<exercises.length;offset++){
+    const index=(endIndex+offset)%exercises.length;
+    const next=exercises[index];
+    if(exerciseDone(next,sess))continue;
+    state.exerciseIndex=index;
+    render();
+    scrollToExerciseTop();
+    showCelebration(group?"Superseria ukończona":"Ćwiczenie zrobione",`Dalej: ${next.name}`,group?1000:900);
+    return;
+  }
+}
+function showCelebration(title,text,ms){const el=document.createElement("div");el.className="celebrationOverlay";el.innerHTML=`<div class="celebrationCard"><div class="celebrationIcon"><i data-lucide="check"></i></div><div class="celebrationTitle">${esc(title)}</div><div class="subtitle" style="margin-top:6px">${esc(text)}</div></div>`;document.body.appendChild(el);refreshIcons();setTimeout(()=>el.style.opacity="0",ms-250);setTimeout(()=>el.remove(),ms)}
 function formatSetSummary(s,mode=""){
   if(!s)return"";
   const note=String(s.note||"").toLowerCase(),parts=[];
